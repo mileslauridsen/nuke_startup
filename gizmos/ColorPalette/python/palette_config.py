@@ -10,6 +10,8 @@ import tempfile
 import warnings
 from pathlib import Path
 
+from color_transform import LINEAR_SRGB, direct_srgb
+
 COLOR_NAMES = tuple("color{:02d}".format(i) for i in range(1, 21))
 # Match Constant1 through Constant20 in the shipped ColorPalette gizmo.
 DEFAULT_RGB = (
@@ -107,6 +109,67 @@ def build_palette(swatches, palette_name="default", source_node="ColorPalette",
     }
 
 
+def _text(value, field):
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("Missing or invalid " + field)
+    return value
+
+
+def _display_descriptor(linear_space, output):
+    _text(linear_space, "linear_space")
+    if not isinstance(output, dict):
+        raise ValueError("Expected display_output descriptor")
+    method = output.get("method")
+    if method == "direct_srgb":
+        if linear_space != LINEAR_SRGB or output.get("space") != "sRGB":
+            raise ValueError("Direct sRGB requires explicitly declared linear Rec.709 primaries")
+    elif method in ("ocio_view", "ocio_space"):
+        _text(output.get("config_id"), "config_id")
+        _text(output.get("context_id"), "context_id")
+        if method == "ocio_view":
+            _text(output.get("display"), "display")
+            _text(output.get("view"), "view")
+        else:
+            _text(output.get("space"), "space")
+    else:
+        raise ValueError("Unknown display method")
+    return copy.deepcopy(output)
+
+
+def _v2_entry(linear, display):
+    linear = _channels(linear, 4)
+    display = _channels(display, 4)
+    if linear[3] != display[3]:
+        raise ValueError("Color conversion must preserve alpha")
+    return {"linear_rgba": list(linear), "display_rgba": list(display),
+            "hex": rgb_to_hex(display[:3]),
+            "nuke_tile_color": rgb_to_tile_color(display[:3])}
+
+
+def build_palette_v2(swatches, linear_space, display_output, transform=None,
+                     **metadata):
+    """Always store canonical linear and derived display floats for all colors.
+
+    For direct sRGB no OCIO is required. Other methods require a host or
+    explicitly configured OCIO transform; never substitute an approximation.
+    """
+    output = _display_descriptor(linear_space, display_output)
+    if output["method"] == "direct_srgb":
+        transform = direct_srgb
+    if not callable(transform):
+        raise ValueError("A display transform is required")
+    palette = build_palette(swatches, **metadata)
+    palette.pop("color_space")
+    palette.pop("packing")
+    palette.update(schema_version=2, linear_space=linear_space, display_output=output)
+    palette["colors"] = {}
+    for name in COLOR_NAMES:
+        rgba = _channels(swatches[name], 4)
+        display = _channels(transform(rgba[:3]), 3) + (rgba[3],)
+        palette["colors"][name] = _v2_entry(rgba, display)
+    return _validate_palette(palette)
+
+
 def default_palette():
     # A fresh object prevents callers mutating cached or built-in values.
     palette = build_palette({name: rgb + (1.0,)
@@ -126,13 +189,17 @@ def resolve_palette_path(path=None, for_write=False):
 
 
 def _validate_palette(data):
-    if not isinstance(data, dict) or type(data.get("schema_version")) is not int or data["schema_version"] != 1:
-        raise ValueError("Unsupported palette schema; expected schema_version: 1")
-    if data.get("color_space") != "linear_rgb":
-        raise ValueError("Expected raw linear_rgb palette colors")
-    packing = data.get("packing", "raw")
-    if packing not in ("raw", "srgb_transfer"):
-        raise ValueError("Unknown palette packing mode")
+    if not isinstance(data, dict) or type(data.get("schema_version")) is not int or data["schema_version"] not in (1, 2):
+        raise ValueError("Unsupported palette schema; expected schema_version: 1 or 2")
+    version = data["schema_version"]
+    if version == 1:
+        if data.get("color_space") != "linear_rgb":
+            raise ValueError("Expected raw linear_rgb palette colors")
+        packing = data.get("packing", "raw")
+        if packing not in ("raw", "srgb_transfer"):
+            raise ValueError("Unknown palette packing mode")
+    else:
+        _display_descriptor(data.get("linear_space"), data.get("display_output"))
     colors = data.get("colors")
     if not isinstance(colors, dict) or set(colors) != set(COLOR_NAMES):
         raise ValueError("Palette must contain exactly color01 through color20")
@@ -141,6 +208,16 @@ def _validate_palette(data):
         item = colors[name]
         if not isinstance(item, dict):
             raise ValueError("Invalid entry for " + name)
+        if version == 2:
+            linear = _channels(item.get("linear_rgba"), 4)
+            display = _channels(item.get("display_rgba"), 4)
+            if data["display_output"]["method"] == "direct_srgb":
+                expected = direct_srgb(linear[:3])
+                if any(not math.isclose(a, b, rel_tol=1e-9, abs_tol=1e-10)
+                       for a, b in zip(display[:3], expected)):
+                    raise ValueError("Direct display values disagree with linear values: " + name)
+            cleaned["colors"][name] = _v2_entry(linear, display)
+            continue
         rgb = _channels(item.get("rgb"), 3)
         rgba = _channels(item.get("rgba", list(rgb) + [1.0]), 4)
         if rgba[:3] != rgb:
@@ -223,23 +300,43 @@ def write_palette(palette, path=None):
     return target
 
 
-def get_palette_color(name, fmt="tile_color", default=None, path=None):
-    """Return a named color as packed Nuke int, hex string, RGB or RGBA tuple."""
+def get_palette_color(name, fmt="tile_color", default=None, path=None, output=None):
+    """Read linear or display output, defaulting by requested format.
+
+    v1 raw floats remain available for compatibility; explicitly requested
+    display RGB(A) reproduces the legacy packing policy, not a claimed OCIO view.
+    """
     if fmt not in ("tile_color", "hex", "rgb", "rgba"):
         raise ValueError("Unknown color format: " + str(fmt))
+    if output is None:
+        output = "display" if fmt in ("tile_color", "hex") else "linear"
+    if output not in ("linear", "display"):
+        raise ValueError("Unknown palette output: " + str(output))
+    if output == "linear" and fmt in ("tile_color", "hex"):
+        raise ValueError("Packed colors require display output")
     match = re.fullmatch(r"color(\d{1,2})", str(name).lower())
     key = "color{:02d}".format(int(match.group(1))) if match else str(name)
-    entry = load_palette(path)["colors"].get(key)
+    palette = load_palette(path)
+    entry = palette["colors"].get(key)
     if entry is None:
         return default
-    if fmt == "tile_color":
-        return entry["nuke_tile_color"]
-    return tuple(entry[fmt]) if fmt in ("rgb", "rgba") else entry[fmt]
+    if fmt in ("tile_color", "hex"):
+        return entry["nuke_tile_color" if fmt == "tile_color" else "hex"]
+    if palette["schema_version"] == 2:
+        rgba = entry[output + "_rgba"]
+    else:
+        rgba = entry["rgba"]
+        if output == "display":
+            rgb = tuple(max(0.0, min(1.0, c)) for c in rgba[:3])
+            if palette.get("packing") == "srgb_transfer":
+                rgb = direct_srgb(rgb)
+            rgba = tuple(rgb) + (rgba[3],)
+    return tuple(rgba[:3] if fmt == "rgb" else rgba)
 
 
 def apply_palette_color(node, color_name, knob="tile_color", path=None):
-    """Set a packed color knob if present; return whether it was applied."""
-    color = get_palette_color(color_name, path=path)
+    """Set a packed display color knob if present."""
+    color = get_palette_color(color_name, path=path, output="display")
     target = node.knob(knob)
     if target is None or color is None:
         return False

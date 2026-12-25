@@ -16,7 +16,20 @@ Group {
  addUserKnob {6 show_labels_checkbox l "Show Labels" +STARTLINE}
  show_labels_checkbox true
  addUserKnob {2 export_path l "Palette JSON Path"}
- addUserKnob {6 apply_srgb l "Apply sRGB to UI colors" +STARTLINE}
+ addUserKnob {2 linear_space l "Confirmed Linear Space" +DISABLED}
+ addUserKnob {2 linear_config_id +INVISIBLE}
+ addUserKnob {4 display_method l "Display Method" M {Auto "OCIO Display/View" "OCIO Color Space" "Direct sRGB"}}
+ addUserKnob {2 display_device l "OCIO Display (blank = default)"}
+ addUserKnob {2 display_view l "OCIO View (blank = default)"}
+ addUserKnob {2 display_target l "Encoded OCIO Target"}
+ addUserKnob {2 output_status l "Image Output" +DISABLED}
+ output_status "SCENE-LINEAR"
+ addUserKnob {22 list_output_button l "List Available Outputs" T "import colorpalette_nuke\ncolorpalette_nuke.show_available_outputs()" +STARTLINE}
+ addUserKnob {22 linear_output_button l "Show Scene-Linear" T "import colorpalette_nuke\ncolorpalette_nuke.set_image_output(False)" +STARTLINE}
+ addUserKnob {22 display_output_button l "Show Baked Display (View Raw)" T "import colorpalette_nuke\ncolorpalette_nuke.set_image_output(True)" +STARTLINE}
+ addUserKnob {4 copy_color l "Copy Color" M {color01 color02 color03 color04 color05 color06 color07 color08 color09 color10 color11 color12 color13 color14 color15 color16 color17 color18 color19 color20}}
+ addUserKnob {4 copy_format l "Copy Format" M {linear_rgba display_rgba hex nuke_tile_color}}
+ addUserKnob {22 copy_color_button l "Copy Color Value" T "import colorpalette_nuke\ncolorpalette_nuke.copy_palette_color()" +STARTLINE}
  addUserKnob {22 export_json_button l "Export JSON" T "import colorpalette_nuke\ncolorpalette_nuke.export_palette_json()" +STARTLINE}
  addUserKnob {22 load_json_button l "Load JSON" T "import colorpalette_nuke\ncolorpalette_nuke.load_palette_json()" +STARTLINE}
  addUserKnob {26 ""}
