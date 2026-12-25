@@ -4,13 +4,18 @@ menu.py for use with The Foundry's Nuke compositing software
 
 # BEGIN IMPORTS
 # built-ins
-import os
 import glob
+from pathlib import Path
 import nuke
 import nukescripts
 
 # pyside qtgui (QClipboard)
-from PySide2 import QtGui
+try:
+    from PySide6 import QtWidgets
+except ImportError:
+    from PySide2 import QtWidgets
+
+import palette_config
 
 # END IMPORTS
 
@@ -79,6 +84,7 @@ def read_from_write():
         last = file_seq[-1].split('.')[1]
         read = nuke.nodes.Read(file=file, proxy=proxy, first=first, last=last)
         read.setXYpos(node.xpos(), node.ypos() + 100)
+        palette_config.apply_palette_color(read, "color02")
 
 
 def copy_read_file_path():
@@ -92,7 +98,7 @@ def copy_read_file_path():
             files.append("{}, {}-{}".format(node['file'].getValue(),
                                             int(node['first'].getValue()),
                                             int(node['last'].getValue())))
-    QtGui.QClipboard().setText("\n".join(files))
+    QtWidgets.QApplication.clipboard().setText("\n".join(files))
 
 
 def copy_nuke_file_path():
@@ -101,7 +107,7 @@ def copy_nuke_file_path():
     :return: None
     """
     nkfile = nuke.root().name()
-    QtGui.QClipboard().setText(nkfile)
+    QtWidgets.QApplication.clipboard().setText(nkfile)
 
 
 def multi_paste():
@@ -128,18 +134,18 @@ def curve_tool_min(mathtype="min"):
             green_min = node['minlumapixvalue'].animations()[1]
             blue_min = node['minlumapixvalue'].animations()[2]
 
-            red_list = map(lambda key: key.y, red_min.keys())
-            green_list = map(lambda key: key.y, green_min.keys())
-            blue_list = map(lambda key: key.y, blue_min.keys())
+            red_list = [key.y for key in red_min.keys()]
+            green_list = [key.y for key in green_min.keys()]
+            blue_list = [key.y for key in blue_min.keys()]
 
-            if mathtype is "min":
+            if mathtype == "min":
                 red_min = min(red_list)
                 green_min = min(green_list)
                 blue_min = min(blue_list)
 
                 return red_min, green_min, blue_min
 
-            elif mathtype is "minavg":
+            elif mathtype == "minavg":
 
                 red_min_avg = sum(red_list)/len(red_list)
                 green_min_avg = sum(green_list)/len(green_list)
@@ -160,18 +166,18 @@ def curve_tool_max(mathtype="max"):
             green_max = node['maxlumapixvalue'].animations()[1]
             blue_max = node['maxlumapixvalue'].animations()[2]
 
-            red_list = map(lambda key: key.y, red_max.keys())
-            green_list = map(lambda key: key.y, green_max.keys())
-            blue_list = map(lambda key: key.y, blue_max.keys())
+            red_list = [key.y for key in red_max.keys()]
+            green_list = [key.y for key in green_max.keys()]
+            blue_list = [key.y for key in blue_max.keys()]
 
-            if mathtype is "max":
+            if mathtype == "max":
                 red_max = max(red_list)
                 green_max = max(green_list)
                 blue_max = max(blue_list)
 
                 return red_max, green_max, blue_max
 
-            elif mathtype is "maxavg":
+            elif mathtype == "maxavg":
 
                 red_max_avg = sum(red_list)/len(red_list)
                 green_max_avg = sum(green_list)/len(green_list)
@@ -201,6 +207,51 @@ def ray_render_add_channels():
     node['AOV_Reflection'].setValue('__indirect_specular')
     node['AOV_Emissive'].setValue('__incandescence')
 
+# Palette consumers. Only newly user-created nodes are colored, not nodes
+# loaded from existing scripts. The author may change these mappings here.
+NODE_PALETTE_COLORS = {
+    "BackdropNode": "color01",
+    "StickyNote": "color03",
+    "Dot": "color04",
+    "Read": "color02",
+    "Write": "color05",
+    "RayRender": "color06",
+}
+
+
+def apply_default_palette_color(color_name):
+    palette_config.apply_palette_color(nuke.thisNode(), color_name)
+
+
+def create_palette_gizmo(name):
+    node = nuke.createNode(name)
+    palette_config.apply_palette_color(node, "color07")
+    return node
+
+
+def reload_color_palette():
+    palette_config.load_palette(force_reload=True)
+    nuke.message("Palette cache refreshed. New nodes use the active config or defaults.")
+
+
+def apply_selected_palette_color():
+    nodes = nuke.selectedNodes()
+    if not nodes:
+        nuke.message("Select one or more nodes.")
+        return
+    panel = nuke.Panel("Apply Palette Color")
+    panel.addEnumerationPulldown("Color", " ".join(palette_config.COLOR_NAMES))
+    if not panel.show():
+        return
+    color_name = panel.value("Color")
+    nuke.Undo.begin("Apply Palette Color")
+    try:
+        for node in nodes:
+            palette_config.apply_palette_color(node, color_name)
+    finally:
+        nuke.Undo.end()
+
+
 # END DEFINITIONS
 
 
@@ -229,6 +280,10 @@ nuke.knobDefault('Dissolve.channels', 'rgba')
 nuke.knobDefault('RayRender.output_shader_vectors', '0')
 nuke.addOnUserCreate(ray_render_add_channels, nodeClass="RayRender")
 
+for node_class, color_name in NODE_PALETTE_COLORS.items():
+    nuke.addOnUserCreate(apply_default_palette_color,
+                         args=(color_name,), nodeClass=node_class)
+
 # END DEFAULTS SETUP
 
 
@@ -241,11 +296,16 @@ milesMenu.addCommand('Copy Read File Path', 'copy_read_file_path()')
 milesMenu.addCommand('Copy Nuke File Path', 'copy_nuke_file_path()')
 milesMenu.addCommand('Multi Paste', 'multi_paste()', 'ctrl+shift+v')
 
-# Load nuke_startup gizmos
-GIZMO_PATH = './gizmos'
-gizmo_dirs = os.listdir(GIZMO_PATH)
+paletteMenu = milesMenu.addMenu("Palette")
+paletteMenu.addCommand("Apply Palette Color...", apply_selected_palette_color)
+paletteMenu.addCommand("Reload Color Palette", reload_color_palette)
 
-for g in gizmo_dirs:
-    nuke.menu('Nodes').addCommand("nuke_startup/{}".format(g), "nuke.createNode('{}')".format(g))
+# Load nuke_startup gizmos
+GIZMO_PATH = Path(__file__).resolve().parent / "gizmos"
+for directory in sorted(GIZMO_PATH.iterdir()):
+    if directory.is_dir() and (directory / (directory.name + ".gizmo")).is_file():
+        name = directory.name
+        nuke.menu("Nodes").addCommand("nuke_startup/{}".format(name),
+                                      lambda name=name: create_palette_gizmo(name))
 
 # END MENU SETUP
