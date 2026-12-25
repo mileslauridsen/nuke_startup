@@ -1,73 +1,115 @@
-# nuke functions to operate on gizmo
+"""Nuke adapter for palette generation and config round-trip."""
+
 import nuke
 import colorpalette
+import palette_config
+
+SCHEMES = (
+    "Analogous", "Analogous Spectrum", "Complementary",
+    "Split Complementary", "Triadic", "Square", "Rectangular", "Shades",
+)
+SCHEME_FUNCTIONS = {
+    "Analogous": lambda rgb, sat: colorpalette.analogous(rgb, sat),
+    "Analogous Spectrum": lambda rgb, sat: colorpalette.analogous_spectrum(rgb),
+    "Complementary": lambda rgb, sat: colorpalette.complementary(rgb, sat),
+    "Split Complementary": lambda rgb, sat: colorpalette.split_complement(rgb, sat),
+    "Triadic": lambda rgb, sat: colorpalette.triadic(rgb, sat),
+    "Square": lambda rgb, sat: colorpalette.square(rgb),
+    "Rectangular": lambda rgb, sat: colorpalette.rectangular(rgb),
+    "Shades": lambda rgb, sat: colorpalette.shades(rgb, dark=0.05),
+}
 
 
 def color_scheme_set(scheme, rgb, sat_mult):
-    if scheme == "Analogous":
-        colors = colorpalette.analogous(rgb, sat_mult)
-    elif scheme == "Analogous Spectrum":
-        colors = colorpalette.analogous_spectrum(rgb)
-    elif scheme == "Complementary":
-        colors = colorpalette.complementary(rgb, sat_mult)
-    elif scheme == "Split Complementary":
-        colors = colorpalette.split_complement(rgb, sat_mult)
-    elif scheme == "Triadic":
-        colors = colorpalette.triadic(rgb, sat_mult)
-    elif scheme == "Square":
-        colors = colorpalette.square(rgb)
-    elif scheme == "Rectangular":
-        colors = colorpalette.rectangular(rgb)
-    elif scheme == "Shades":
-        colors = colorpalette.shades(rgb, dark=0.05)
-    else:
+    if scheme not in SCHEME_FUNCTIONS:
         raise ValueError("Color scheme not available: {}".format(scheme))
-    return colors
+    return SCHEME_FUNCTIONS[scheme](tuple(rgb[:3]), sat_mult)
 
 
-def update_groups():
-    n = nuke.thisNode()
-    scheme = n['color_schemes_pulldown'].value()
-    sat_mult = n['saturation_multiplier'].value()
-    alpha = [1.0]
-    color_names = ['color01', 'color02', 'color03', 'color04', 'color05']
+def update_groups(node=None):
+    node = node if node is not None else nuke.thisNode()
+    scheme = node["color_schemes_pulldown"].value()
+    sat_mult = node["saturation_multiplier"].value()
+    if scheme not in SCHEMES:
+        nuke.message("Choose a valid color scheme.")
+        return False
+    # Compute updates before writing any knobs. Do not mutate knob.value().
+    updates = []
+    for i in range(4):
+        if node["color_group_{:02d}_lock".format(i + 1)].value():
+            continue
+        names = palette_config.COLOR_NAMES[i * 5:(i + 1) * 5]
+        colors = color_scheme_set(scheme, node[names[0]].value()[:3], sat_mult)
+        for name, key in zip(names, palette_config.COLOR_NAMES[:5]):
+            updates.append((name, list(colors[key]) + [1.0]))
+    if updates:
+        nuke.Undo.begin("Update ColorPalette")
+        try:
+            for name, rgba in updates:
+                node[name].setValue(rgba)
+        finally:
+            nuke.Undo.end()
+    return True
 
-    # group 01
-    if not n['color_group_01_lock'].value():
-        group01 = ['color01', 'color02', 'color03', 'color04', 'color05']
-        seed_color01 = n['color01'].value()[:3]
-        colors = color_scheme_set(scheme, seed_color01, sat_mult)
-        count = 0
-        for c in group01:
-            n[c].setValue(list(colors[color_names[count]]) + alpha)
-            count+=1
 
-    # group 02
-    if not n['color_group_02_lock'].value():
-        group02 = ['color06', 'color07', 'color08', 'color09', 'color10']
-        seed_color02 = n['color06'].value()[:3]
-        colors = color_scheme_set(scheme, seed_color02, sat_mult)
-        count = 0
-        for c in group02:
-            n[c].setValue(list(colors[color_names[count]]) + alpha)
-            count += 1
+def _path(node):
+    # An explicitly entered path takes precedence over environment and user defaults.
+    knob = node.knob("export_path")
+    return (knob.value().strip() or None) if knob is not None else None
 
-    # group 03
-    if not n['color_group_03_lock'].value():
-        group03 = ['color11', 'color12', 'color13', 'color14', 'color15']
-        seed_color03 = n['color11'].value()[:3]
-        colors = color_scheme_set(scheme, seed_color03, sat_mult)
-        count = 0
-        for c in group03:
-            n[c].setValue(list(colors[color_names[count]]) + alpha)
-            count += 1
 
-    # group 04
-    if not n['color_group_04_lock'].value():
-        group04 = ['color16', 'color17', 'color18', 'color19', 'color20']
-        seed_color04 = n['color16'].value()[:3]
-        colors = color_scheme_set(scheme, seed_color04, sat_mult)
-        count = 0
-        for c in group04:
-            n[c].setValue(list(colors[color_names[count]]) + alpha)
-            count += 1
+def _rgba(value):
+    value = tuple(value)
+    return value + (1.0,) if len(value) == 3 else value
+
+
+def export_palette_yaml(node=None):
+    node = node if node is not None else nuke.thisNode()
+    try:
+        target = palette_config.resolve_palette_path(_path(node), for_write=True)
+        if target.exists() and not nuke.ask("Overwrite existing palette?\n" + str(target)):
+            return None
+        palette = palette_config.build_palette(
+            {name: _rgba(node[name].value()) for name in palette_config.COLOR_NAMES},
+            palette_name=node.name(),
+            source_node=node.name(),
+            scheme=node["color_schemes_pulldown"].value(),
+            saturation_multiplier=node["saturation_multiplier"].value(),
+            locks=[bool(node["color_group_{:02d}_lock".format(i)].value())
+                   for i in range(1, 5)],
+            apply_srgb=bool(node["apply_srgb"].value()),
+        )
+        target = palette_config.write_palette(palette, target)
+    except (OSError, ValueError, TypeError) as exc:
+        nuke.message("Palette export failed: {}".format(exc))
+        return None
+    nuke.message("Palette exported:\n" + str(target))
+    return target
+
+
+def load_palette_yaml(node=None):
+    node = node if node is not None else nuke.thisNode()
+    try:
+        palette = palette_config.read_palette(_path(node))
+    except (OSError, ValueError, TypeError) as exc:
+        nuke.message("Palette load failed: {}".format(exc))
+        return False
+    # An explicit load replaces all swatches, including locked groups.
+    if not nuke.ask("Load palette and replace all 20 colors (including locked groups)?"):
+        return False
+    nuke.Undo.begin("Load ColorPalette")
+    try:
+        for name in palette_config.COLOR_NAMES:
+            node[name].setValue(list(palette["colors"][name]["rgba"]))
+        if palette.get("scheme") in SCHEMES:
+            node["color_schemes_pulldown"].setValue(palette["scheme"])
+        if "saturation_multiplier" in palette:
+            node["saturation_multiplier"].setValue(palette["saturation_multiplier"])
+        for i in range(1, 5):
+            group = palette.get("groups", {}).get("group{:02d}".format(i))
+            if group is not None:
+                node["color_group_{:02d}_lock".format(i)].setValue(group["locked"])
+        node["apply_srgb"].setValue(palette.get("packing") == "srgb_transfer")
+    finally:
+        nuke.Undo.end()
+    return True

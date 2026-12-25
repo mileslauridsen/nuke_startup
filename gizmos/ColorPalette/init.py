@@ -1,3 +1,4 @@
+from pathlib import Path
 import nuke
 
-nuke.pluginAddPath('./python')
+nuke.pluginAddPath(str(Path(__file__).resolve().parent / "python"))
