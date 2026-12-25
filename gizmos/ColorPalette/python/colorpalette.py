@@ -27,7 +27,7 @@ def luma(rgb):
     :param rgb: tuple or list of 3 floats
     :return: float, bt.709 luminance
     """
-    luma = rgb[0]*.02126 + rgb[1]*0.7152 + rgb[2]*0.0722
+    luma = rgb[0]*0.2126 + rgb[1]*0.7152 + rgb[2]*0.0722
     return luma
 
 
@@ -67,6 +67,8 @@ def hue_shift(hue, percent, direction):
         hue_shifted = (((hue * 360) + (360 * percent)) % 360) / 360
     elif direction < 0:
         hue_shifted = (((hue * 360) - (360 * percent)) % 360) / 360
+    else:
+        hue_shifted = hue % 1.0
     return hue_shifted
 
 

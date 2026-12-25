@@ -21,7 +21,7 @@ def color_scheme_set(scheme, rgb, sat_mult):
     elif scheme == "Shades":
         colors = colorpalette.shades(rgb, dark=0.05)
     else:
-        print("Color Scheme Not Available")
+        raise ValueError("Color scheme not available: {}".format(scheme))
     return colors
 
 
@@ -35,8 +35,7 @@ def update_groups():
     # group 01
     if not n['color_group_01_lock'].value():
         group01 = ['color01', 'color02', 'color03', 'color04', 'color05']
-        seed_color01 = n['color01'].value()
-        seed_color01.pop()
+        seed_color01 = n['color01'].value()[:3]
         colors = color_scheme_set(scheme, seed_color01, sat_mult)
         count = 0
         for c in group01:
@@ -46,8 +45,7 @@ def update_groups():
     # group 02
     if not n['color_group_02_lock'].value():
         group02 = ['color06', 'color07', 'color08', 'color09', 'color10']
-        seed_color02 = n['color06'].value()
-        seed_color02.pop()
+        seed_color02 = n['color06'].value()[:3]
         colors = color_scheme_set(scheme, seed_color02, sat_mult)
         count = 0
         for c in group02:
@@ -57,8 +55,7 @@ def update_groups():
     # group 03
     if not n['color_group_03_lock'].value():
         group03 = ['color11', 'color12', 'color13', 'color14', 'color15']
-        seed_color03 = n['color11'].value()
-        seed_color03.pop()
+        seed_color03 = n['color11'].value()[:3]
         colors = color_scheme_set(scheme, seed_color03, sat_mult)
         count = 0
         for c in group03:
@@ -68,8 +65,7 @@ def update_groups():
     # group 04
     if not n['color_group_04_lock'].value():
         group04 = ['color16', 'color17', 'color18', 'color19', 'color20']
-        seed_color04 = n['color16'].value()
-        seed_color04.pop()
+        seed_color04 = n['color16'].value()[:3]
         colors = color_scheme_set(scheme, seed_color04, sat_mult)
         count = 0
         for c in group04:

@@ -9,7 +9,7 @@ Group {
  addUserKnob {20 ColorPaletteCTRL}
  addUserKnob {22 documentation l Documentation T "import webbrowser\nwebbrowser.open('https://github.com/mileslauridsen/nuke_startup')" +STARTLINE}
  addUserKnob {26 ""}
- addUserKnob {4 color_schemes_pulldown l "Color Schemes" M {Analogous "Analogous Spectrum" Complementary "Split Complementary" Triadic Square Rectangular Shades "" ""}}
+ addUserKnob {4 color_schemes_pulldown l "Color Schemes" M {Analogous "Analogous Spectrum" Complementary "Split Complementary" Triadic Square Rectangular Shades}}
  addUserKnob {7 saturation_multiplier l "Saturation Multiplier"}
  saturation_multiplier 0.5
  addUserKnob {22 update_colors_button l Update T "import colorpalette_nuke\nimport importlib\nimportlib.reload(colorpalette_nuke)\n\ncolorpalette_nuke.update_groups()" +STARTLINE}
