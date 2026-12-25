@@ -15,10 +15,10 @@ Group {
  addUserKnob {22 update_colors_button l Update T "import colorpalette_nuke\nimport importlib\nimportlib.reload(colorpalette_nuke)\n\ncolorpalette_nuke.update_groups()" +STARTLINE}
  addUserKnob {6 show_labels_checkbox l "Show Labels" +STARTLINE}
  show_labels_checkbox true
- addUserKnob {2 export_path l "Palette YAML Path"}
+ addUserKnob {2 export_path l "Palette JSON Path"}
  addUserKnob {6 apply_srgb l "Apply sRGB to UI colors" +STARTLINE}
- addUserKnob {22 export_yaml_button l "Export YAML" T "import colorpalette_nuke\ncolorpalette_nuke.export_palette_yaml()" +STARTLINE}
- addUserKnob {22 load_yaml_button l "Load YAML" T "import colorpalette_nuke\ncolorpalette_nuke.load_palette_yaml()" +STARTLINE}
+ addUserKnob {22 export_json_button l "Export JSON" T "import colorpalette_nuke\ncolorpalette_nuke.export_palette_json()" +STARTLINE}
+ addUserKnob {22 load_json_button l "Load JSON" T "import colorpalette_nuke\ncolorpalette_nuke.load_palette_json()" +STARTLINE}
  addUserKnob {26 ""}
  addUserKnob {20 color_group_01 n 1}
  color_group_01 0

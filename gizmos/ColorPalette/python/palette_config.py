@@ -117,11 +117,11 @@ def default_palette():
 
 def resolve_palette_path(path=None, for_write=False):
     """Explicit path > environment > user file > optional repository default."""
-    configured = path or os.environ.get("NUKE_COLOR_PALETTE_YAML")
+    configured = path or os.environ.get("NUKE_COLOR_PALETTE_JSON")
     if configured:
         return Path(os.path.expandvars(os.path.expanduser(str(configured)))).resolve()
-    user = Path.home() / ".nuke" / "color_palette.yaml"
-    repo = Path(__file__).resolve().parents[3] / "config" / "color_palette.yaml"
+    user = Path.home() / ".nuke" / "color_palette.json"
+    repo = Path(__file__).resolve().parents[3] / "config" / "color_palette.json"
     return user if for_write or user.exists() or not repo.exists() else repo
 
 
@@ -165,22 +165,13 @@ def _validate_palette(data):
     return cleaned
 
 
+def _reject_non_json_constant(value):
+    raise ValueError("Invalid JSON numeric constant: " + value)
+
+
 def _read_data(path):
     with path.open("r", encoding="utf-8") as handle:
-        contents = handle.read()
-    try:
-        return json.loads(contents)
-    except ValueError:
-        # Exported files are JSON-compatible YAML 1.2. Optional PyYAML
-        # allows users to read hand-authored, block-style YAML as well.
-        try:
-            import yaml
-        except ImportError as exc:
-            raise ValueError("Block-style YAML requires PyYAML; JSON-compatible YAML is supported without it") from exc
-        try:
-            return yaml.safe_load(contents)
-        except yaml.YAMLError as exc:
-            raise ValueError("Invalid YAML: {}".format(exc)) from exc
+        return json.load(handle, parse_constant=_reject_non_json_constant)
 
 
 def read_palette(path=None):
@@ -213,7 +204,7 @@ def load_palette(path=None, force_reload=False):
 
 
 def write_palette(palette, path=None):
-    """Atomically export a JSON-compatible YAML 1.2 file (no dependency)."""
+    """Atomically export a JSON file using the Python standard library."""
     target = resolve_palette_path(path, for_write=True)
     palette = _validate_palette(palette)
     target.parent.mkdir(parents=True, exist_ok=True)

@@ -74,24 +74,24 @@ class AdapterTest(unittest.TestCase):
 
     def test_export_load_and_decline_overwrite(self):
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "palette.yaml"
+            path = Path(directory) / "palette.json"
             self.node["export_path"].setValue(str(path))
             self.node["apply_srgb"].setValue(True)
             saved = list(self.node["color01"].value())
-            self.assertEqual(self.adapter.export_palette_yaml(self.node), path)
+            self.assertEqual(self.adapter.export_palette_json(self.node), path)
             self.node["color01"].setValue([0, 0, 0, 1])
             self.fake.ask = lambda _: False
-            self.assertIsNone(self.adapter.export_palette_yaml(self.node))
-            self.assertFalse(self.adapter.load_palette_yaml(self.node))
+            self.assertIsNone(self.adapter.export_palette_json(self.node))
+            self.assertFalse(self.adapter.load_palette_json(self.node))
             self.fake.ask = lambda _: True
-            self.assertTrue(self.adapter.load_palette_yaml(self.node))
+            self.assertTrue(self.adapter.load_palette_json(self.node))
             self.assertEqual(self.node["color01"].value(), saved)
             self.assertTrue(self.node["apply_srgb"].value())
             self.assertEqual(self.undo, ["Load ColorPalette", "end"])
             self.assertTrue(pc.apply_palette_color(self.node, "color01", path=path))
             self.assertEqual(self.node["tile_color"].value(), pc.rgb_to_tile_color(saved, True))
-            self.node["export_path"].setValue(str(path.parent / "missing.yaml"))
-            self.assertFalse(self.adapter.load_palette_yaml(self.node))
+            self.node["export_path"].setValue(str(path.parent / "missing.json"))
+            self.assertFalse(self.adapter.load_palette_json(self.node))
             self.assertEqual(self.node["color01"].value(), saved)
 
 

@@ -35,10 +35,10 @@ There are 5 colors available in each group. Once you've found a scheme you like 
 
 ### Export and load palettes
 
-Use **Palette YAML Path** to choose a config file, then **Export YAML**.
-When the path is blank the tool uses `NUKE_COLOR_PALETTE_YAML`, then
-`~/.nuke/color_palette.yaml`. Consumers can also read a repository default
-at `config/color_palette.yaml` if no user palette exists.
+Use **Palette JSON Path** to choose a config file, then **Export JSON**.
+When the path is blank the tool uses `NUKE_COLOR_PALETTE_JSON`, then
+`~/.nuke/color_palette.json`. Consumers can also read a repository default
+at `config/color_palette.json` if no user palette exists.
 
 The version 1 file contains all 20 named colors (`color01`–`color20`),
 unmodified float RGB and RGBA, derived hex and packed `0xRRGGBBFF` integer
@@ -46,10 +46,9 @@ values, the current global scheme and saturation control, and each group's
 membership and lock state. A locked group can have been generated with a
 different scheme; the global dropdown is not historical per-group provenance.
 
-Exports use JSON-compatible YAML 1.2 so the same file can be loaded without
-installing dependencies. Standard block-style YAML can be read if PyYAML
-is installed (safe loader). Invalid or missing config files fall back to
-the shipped palette for consumer calls. The **Load YAML** button instead
+Exports and reads use Python’s standard-library JSON module. No external
+packages or installation steps are required. Invalid or missing files fall back to
+the shipped palette for consumer calls. The **Load JSON** button instead
 reports invalid/missing files and asks before replacing all 20 colors
 (including locked groups). It restores lock/settings metadata where present.
 

@@ -20,7 +20,7 @@ class PaletteConfigTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.path = Path(self.temp.name) / "palette.yaml"
+        self.path = Path(self.temp.name) / "palette.json"
         pc._CACHE.clear()
 
     def test_default_matches_all_gizmo_constants(self):
@@ -58,8 +58,8 @@ class PaletteConfigTest(unittest.TestCase):
             pc.get_palette_color("color01", "bad", path=self.path)
 
     def test_path_order_and_cache_invalidation(self):
-        alternate = Path(self.temp.name) / "alternate.yaml"
-        with patch.dict(os.environ, {"NUKE_COLOR_PALETTE_YAML": str(self.path)}):
+        alternate = Path(self.temp.name) / "alternate.json"
+        with patch.dict(os.environ, {"NUKE_COLOR_PALETTE_JSON": str(self.path)}):
             self.assertEqual(pc.resolve_palette_path(), self.path)
             self.assertEqual(pc.resolve_palette_path(alternate), alternate)
             palette = pc.default_palette()
@@ -90,6 +90,14 @@ class PaletteConfigTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             pc.write_palette(broken, self.path)
         self.assertEqual(self.path.read_text(), '{"schema_version": 2}')
+
+    def test_reject_non_json_and_nonstandard_numbers(self):
+        self.path.write_text("schema_version: 1\n")
+        with self.assertRaises(ValueError):
+            pc.read_palette(self.path)
+        self.path.write_text('{"schema_version": 1, "extra": NaN}')
+        with self.assertRaisesRegex(ValueError, "Invalid JSON numeric constant"):
+            pc.read_palette(self.path)
 
     def test_hue_and_luminance(self):
         self.assertAlmostEqual(colors.luma((1, 0, 0)), 0.2126)

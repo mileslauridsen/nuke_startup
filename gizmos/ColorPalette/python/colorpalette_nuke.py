@@ -63,7 +63,7 @@ def _rgba(value):
     return value + (1.0,) if len(value) == 3 else value
 
 
-def export_palette_yaml(node=None):
+def export_palette_json(node=None):
     node = node if node is not None else nuke.thisNode()
     try:
         target = palette_config.resolve_palette_path(_path(node), for_write=True)
@@ -87,7 +87,7 @@ def export_palette_yaml(node=None):
     return target
 
 
-def load_palette_yaml(node=None):
+def load_palette_json(node=None):
     node = node if node is not None else nuke.thisNode()
     try:
         palette = palette_config.read_palette(_path(node))
