@@ -126,6 +126,8 @@ def _display_descriptor(linear_space, output):
     elif method in ("ocio_view", "ocio_space"):
         _text(output.get("config_id"), "config_id")
         _text(output.get("context_id"), "context_id")
+        if output.get("encoding") not in ("sdr-video", "confirmed-sdr"):
+            raise ValueError("OCIO display output requires a declared or explicitly confirmed SDR encoding")
         if method == "ocio_view":
             _text(output.get("display"), "display")
             _text(output.get("view"), "view")

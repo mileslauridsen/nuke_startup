@@ -66,6 +66,30 @@ def _canonical_space(config, name):
     return space
 
 
+def _sdr_encoding(space, confirm):
+    """Resolve SDR semantics, not just whether OCIO can convert a target."""
+    encoding = (getattr(space, "getEncoding", lambda: "")() or "").strip().lower()
+    if encoding == "sdr-video":
+        return encoding
+    if encoding:
+        raise ValueError("UI colors require an SDR display encoding, not " + encoding)
+    if not confirm("OCIO color space '{}' has no encoding tag. Confirm that it "
+                   "is display-referred SDR RGB (not log, linear or HDR)?"
+                   .format(space.getName())):
+        raise ValueError("Untagged display encoding not confirmed")
+    return "confirmed-sdr"
+
+
+def _view_space(config, display, view):
+    # OCIO <=2.5 returns the shared view token instead of the resolved name.
+    resolver = getattr(config, "getResolvedDisplayViewColorSpaceName", None)
+    name = (resolver(display, view) if resolver else
+            config.getDisplayViewColorSpaceName(display, view))
+    if name == "<USE_DISPLAY_NAME>":
+        name = display
+    return _canonical_space(config, name)
+
+
 class ProjectColor:
     """One immutable snapshot of the project-selected OCIO config/context."""
 
@@ -114,17 +138,21 @@ class ProjectColor:
         if method == "OCIO Display/View":
             display = display or self.config.getDefaultDisplay()
             view = view or self.config.getDefaultView(display)
-            d.update(method="ocio_view", display=display, view=view)
+            space = _view_space(self.config, display, view)
+            if space.getName() == self.working:
+                raise ValueError("View resolves to the working space, not an SDR display color")
+            d.update(method="ocio_view", display=display, view=view,
+                     encoding=_sdr_encoding(space, self.nuke.ask))
             transform = make_ocio_transform(self.config, self.working, display=display,
                                             view=view, context=self.context, ocio=self.ocio)
         elif method == "OCIO Color Space":
             if not target:
                 raise ValueError("Choose an encoded SDR OCIO color space")
             space = _canonical_space(self.config, target)
-            encoding = getattr(space, "getEncoding", lambda: "")()
-            if encoding.lower() in ("scene-linear", "linear") or space.getName() == self.working:
-                raise ValueError("Choose an encoded SDR display color space, not a linear space")
-            d.update(method="ocio_space", space=space.getName())
+            if space.getName() == self.working:
+                raise ValueError("Choose an encoded SDR display color space, not the working space")
+            d.update(method="ocio_space", space=space.getName(),
+                     encoding=_sdr_encoding(space, self.nuke.ask))
             transform = make_ocio_transform(self.config, self.working, target=d["space"],
                                             context=self.context, ocio=self.ocio)
         else:

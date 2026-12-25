@@ -9,6 +9,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "gizmos/ColorPalette/python"))
 import palette_config as pc
 from color_transform import LINEAR_SRGB, direct_srgb, make_ocio_transform
+from nuke_color_transform import ProjectColor, _sdr_encoding, _view_space
+from unittest.mock import patch
 
 
 class DualOutputTests(unittest.TestCase):
@@ -67,7 +69,7 @@ class DualOutputTests(unittest.TestCase):
         self.assertEqual(pc.read_palette(self.path)["colors"]["color01"]["hex"], "#767676")
 
     def test_ocio_rendition_distinct_and_changes_only_display(self):
-        spec = dict(method="ocio_view", config_id="config", context_id="context", display="sRGB", view="Film")
+        spec = dict(method="ocio_view", config_id="config", context_id="context", encoding="sdr-video", display="sRGB", view="Film")
         before = copy.deepcopy(self.swatches)
         one = pc.build_palette_v2(self.swatches, "ACEScg", spec, lambda rgb: tuple(v * .5 for v in rgb))
         other = pc.build_palette_v2(self.swatches, "ACEScg", {**spec, "view": "Alternate"},
@@ -106,6 +108,53 @@ class DualOutputTests(unittest.TestCase):
         self.assertEqual(calls[-1], ({"src": "ACEScg", "dst": "sRGB"},))
         with self.assertRaises(ValueError):
             make_ocio_transform(cfg, "ACEScg", display="Monitor", view="Bad", ocio=fake)
+
+    def test_sdr_semantic_validation(self):
+        def space(tag, name="Test"):
+            return types.SimpleNamespace(getEncoding=lambda: tag, getName=lambda: name, isData=lambda: False)
+        never = lambda _: self.fail("Tagged SDR or invalid encoding should not ask")
+        self.assertEqual(_sdr_encoding(space("sdr-video"), never), "sdr-video")
+        for invalid in ("log", "hdr-video", "edr-video", "scene-linear", "display-linear", "data"):
+            with self.subTest(encoding=invalid), self.assertRaises(ValueError):
+                _sdr_encoding(space(invalid), never)
+        self.assertEqual(_sdr_encoding(space(""), lambda _: True), "confirmed-sdr")
+        with self.assertRaises(ValueError):
+            _sdr_encoding(space(""), lambda _: False)
+        config = types.SimpleNamespace(
+            getDisplayViewColorSpaceName=lambda d, v: "<USE_DISPLAY_NAME>",
+            getColorSpace=lambda name: space("sdr-video", name))
+        self.assertEqual(_view_space(config, "sRGB", "ACES").getName(), "sRGB")
+        cfg = dict(method="ocio_space", config_id="id", context_id="ctx", space="LogC")
+        for tag in (None, "log", "hdr-video"):
+            with self.subTest(tag=tag), self.assertRaises(ValueError):
+                pc.build_palette_v2(self.swatches, "ACEScg", {**cfg, "encoding": tag}, lambda rgb: rgb)
+
+    def test_project_describe_rejects_log_hdr_targets_before_processor(self):
+        def space(name, encoding):
+            return types.SimpleNamespace(getName=lambda: name, getEncoding=lambda: encoding, isData=lambda: False)
+        spaces = {"Monitor": space("Monitor", "sdr-video"), "LogC": space("LogC", "log"),
+                  "PQ": space("PQ", "hdr-video")}
+        project = ProjectColor.__new__(ProjectColor)
+        project.config = types.SimpleNamespace(getColorSpace=spaces.get,
+            getDisplayViewColorSpaceName=lambda display, view: view)
+        project.working = "ACEScg"
+        project.nuke = types.SimpleNamespace(ask=lambda _: False)
+        project.config_id = "id"
+        project.context_id = "ctx"
+        project.context = "context"
+        project.ocio = object()
+        with patch("nuke_color_transform.make_ocio_transform", return_value=lambda x: x) as factory:
+            for invalid in ("LogC", "PQ"):
+                with self.assertRaises(ValueError):
+                    project.describe("OCIO Color Space", target=invalid)
+                with self.assertRaises(ValueError):
+                    project.describe("OCIO Display/View", display="Monitor", view=invalid)
+            factory.assert_not_called()
+            for method, kwargs in (("OCIO Color Space", {"target": "Monitor"}),
+                                   ("OCIO Display/View", {"display": "Monitor", "view": "Monitor"})):
+                output, _ = project.describe(method, **kwargs)
+                self.assertEqual(output["encoding"], "sdr-video")
+            self.assertEqual(factory.call_count, 2)
 
     def test_legacy_display_packing_unchanged(self):
         p = pc.default_palette()

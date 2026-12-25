@@ -149,6 +149,13 @@ class AdapterTest(unittest.TestCase):
                 self.label = name
                 self.rgba = rgba
                 self.connection = None
+                self.knobs = {}
+            def Class(self):
+                return "Expression"
+            def knob(self, name):
+                return self.knobs.get(name)
+            def addKnob(self, knob):
+                self.knobs[knob.name] = knob
             def name(self):
                 return self.label
             def setName(self, value):
@@ -169,6 +176,13 @@ class AdapterTest(unittest.TestCase):
         deleted = []
         self.fake.toNode = nodes.get
         self.fake.delete = deleted.append
+        class Marker(Knob):
+            def __init__(self, name):
+                super().__init__("")
+                self.name = name
+            def setVisible(self, visibility):
+                pass
+        self.fake.String_Knob = Marker
         with patch.object(self.adapter, "create_image_transform", return_value=GraphNode("temp")):
             self.assertTrue(self.adapter.set_image_output(True, self.node))
         baked = output.input(0)
@@ -183,6 +197,11 @@ class AdapterTest(unittest.TestCase):
         self.assertTrue(self.adapter.set_image_output(False, self.node))
         self.assertIs(output.input(0), raw)
         self.assertIn(baked, deleted)
+        unrelated = GraphNode("PaletteDisplayOutput")
+        output.setInput(0, unrelated)
+        self.assertFalse(self.adapter.set_image_output(False, self.node))
+        self.assertIs(output.input(0), unrelated)
+        self.assertNotIn(unrelated, deleted)
 
 
 if __name__ == "__main__":

@@ -161,6 +161,25 @@ def show_available_outputs(node=None):
         nuke.message("Cannot list output spaces: {}".format(exc))
 
 
+_OUTPUT_MARKER = "colorpalette_managed_output"
+_OUTPUT_TAG = "nuke_startup.ColorPalette.display.v2"
+
+
+def _owned_output(node):
+    if node is None or node.name() != "PaletteDisplayOutput":
+        return False
+    marker = node.knob(_OUTPUT_MARKER)
+    return (marker is not None and marker.value() == _OUTPUT_TAG and
+            node.Class() in ("Expression", "OCIOColorSpace", "OCIODisplay"))
+
+
+def _mark_output(node):
+    marker = nuke.String_Knob(_OUTPUT_MARKER)
+    marker.setValue(_OUTPUT_TAG)
+    marker.setVisible(False)
+    node.addKnob(marker)
+
+
 def set_image_output(baked=False, node=None):
     """Switch the live contact sheet using validated native host transforms."""
     node = node if node is not None else nuke.thisNode()
@@ -183,7 +202,7 @@ def set_image_output(baked=False, node=None):
                     raise ValueError("ColorPalette output nodes not found")
                 old = output.input(0)
                 owned_name = "PaletteDisplayOutput"
-                if old != raw and (old is None or old.name() != owned_name):
+                if old != raw and not _owned_output(old):
                     raise ValueError("Unexpected output connection; no custom nodes changed")
                 replacement = raw
                 try:
@@ -191,6 +210,7 @@ def set_image_output(baked=False, node=None):
                         replacement = create_image_transform(nuke, project, descriptor, raw)
                         # Validate Nuke's actual transform before connecting it.
                         _verify_native(node, replacement, transform)
+                        _mark_output(replacement)
                         replacement.setInput(0, raw)
                     output.setInput(0, replacement)
                     if output.input(0) != replacement:
@@ -292,7 +312,7 @@ def load_palette_json(node=None):
             if output is None or raw is None:
                 raise ValueError("ColorPalette output nodes not found")
             previous = output.input(0)
-            if previous != raw and (previous is None or previous.name() != "PaletteDisplayOutput"):
+            if previous != raw and not _owned_output(previous):
                 raise ValueError("Unexpected output connection; no colors changed")
         finally:
             node.end()
@@ -334,7 +354,7 @@ def load_palette_json(node=None):
             raw = nuke.toNode("NoOp1")
             if output is not None and raw is not None and output.input(0) != raw:
                 old = output.input(0)
-                if old is None or old.name() != "PaletteDisplayOutput":
+                if not _owned_output(old):
                     raise ValueError("Unexpected output connection")
                 output.setInput(0, raw)
                 nuke.delete(old)

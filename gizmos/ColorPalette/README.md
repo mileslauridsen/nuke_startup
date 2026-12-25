@@ -39,7 +39,9 @@ The palette has exactly two color representations: canonical scene-linear RGBA
 and derived display RGBA. Both are always stored for all 20 swatches. Linear
 values (including negative and HDR values) remain untouched by output selection.
 Hex and packed Nuke tile colors are generated from display RGB only, clamped
-and rounded at the 8-bit boundary. Alpha remains unchanged; Nuke tile colors
+and rounded at the 8-bit boundary. Direct sRGB uses a linear toe extension
+for negative RGB (12.92 × channel), rather than a reflected power curve.
+Alpha remains unchanged; Nuke tile colors
 are deliberately opaque (0xRRGGBBFF).
 
 1. Establish your scene-linear working space in Nuke's Project Settings.
@@ -55,7 +57,11 @@ are deliberately opaque (0xRRGGBBFF).
      applying a separate view transform.
    - **Direct sRGB** is only for explicitly confirmed native linear Rec.709
      (sRGB primaries), never an ACEScg shortcut.
-   **List Available Outputs** shows the current config's names.
+   **List Available Outputs** shows the current config's names. OCIO targets
+   tagged `sdr-video` are accepted; known log, linear, HDR, EDR and other
+   non-SDR encodings are rejected for UI packing. Untagged legacy targets
+   require explicit confirmation that the selected target is SDR display RGB.
+   Hex from a different SDR display is not automatically sRGB.
 3. **Show Scene-Linear** returns to the original contact sheet; **Show Baked
    Display (View Raw)** applies the selected transform to the sheet after all
    labels and swatches. Changing display settings does not modify the source
@@ -95,7 +101,8 @@ Example color (excerpt, not a complete file):
 ```
 
 OCIO display descriptors additionally record `config_id`, `context_id` and
-either `display`/`view` or the target `space`. All twenty entries are mandatory.
+either `display`/`view` or the target `space`, plus the encoding
+`sdr-video` or `confirmed-sdr`. All twenty entries are mandatory.
 Offline readers derive packed values from stored display floats; they cannot
 revalidate a full OCIO transformation without its configuration.
 
